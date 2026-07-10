@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, current_app
+from flask import Blueprint, render_template, current_app, request
 from flask_login import login_required, current_user
 from models import db, Dataset, DataItem, HasilKlasifikasi
 from sqlalchemy import func
@@ -47,49 +47,66 @@ def _parse_metrics(text):
 @hasil_riset_bp.route('/hasil-riset')
 @login_required
 def index():
+    # ── Filter pantai ─────────────────────────────────────────────────────────
+    filter_pantai = request.args.get('pantai', '')
+
+    # ── Ambil semua nama pantai untuk dropdown ────────────────────────────────
+    pantai_list = db.session.query(DataItem.nama_pantai)\
+        .join(Dataset)\
+        .filter(Dataset.user_id == current_user.id,
+                DataItem.nama_pantai != None,
+                DataItem.nama_pantai != '')\
+        .distinct()\
+        .order_by(DataItem.nama_pantai)\
+        .all()
+    pantai_list = [p.nama_pantai for p in pantai_list]
+
+    # ── Base query dengan filter pantai ──────────────────────────────────────
+    def base_q():
+        q = DataItem.query.join(Dataset)\
+            .filter(Dataset.user_id == current_user.id)
+        if filter_pantai:
+            q = q.filter(DataItem.nama_pantai == filter_pantai)
+        return q
+
     # ── Total & label ─────────────────────────────────────────────────────────
-    total_data = DataItem.query.join(Dataset)\
-        .filter(Dataset.user_id == current_user.id).count()
+    total_data = base_q().count()
 
-    label_rows = db.session.query(
+    label_q = db.session.query(
         DataItem.label, func.count(DataItem.id)
-    ).join(Dataset).filter(Dataset.user_id == current_user.id)\
-     .group_by(DataItem.label).all()
-    db_counts = {(r[0] or 'unknown'): r[1] for r in label_rows}
+    ).join(Dataset).filter(Dataset.user_id == current_user.id)
+    if filter_pantai:
+        label_q = label_q.filter(DataItem.nama_pantai == filter_pantai)
+    label_rows = label_q.group_by(DataItem.label).all()
 
-    positif = db_counts.get('positif', 0)
-    negatif = db_counts.get('negatif', 0)
-    netral  = db_counts.get('netral',  0)
+    db_counts   = {(r[0] or 'unknown'): r[1] for r in label_rows}
+    positif     = db_counts.get('positif', 0)
+    negatif     = db_counts.get('negatif', 0)
+    netral      = db_counts.get('netral',  0)
     pct_positif = round(positif / total_data * 100, 1) if total_data > 0 else 0
     pct_negatif = round(negatif / total_data * 100, 1) if total_data > 0 else 0
     pct_netral  = round(netral  / total_data * 100, 1) if total_data > 0 else 0
 
     # ── Preprocessing stats ───────────────────────────────────────────────────
-    total_preprocessed = DataItem.query.join(Dataset)\
-        .filter(Dataset.user_id == current_user.id,
-                DataItem.is_preprocessed == True).count()
+    total_preprocessed = base_q()\
+        .filter(DataItem.is_preprocessed == True).count()
     belum_preprocessed = total_data - total_preprocessed
 
-    # Ambil semua teks terpreprocessing untuk statistik
-    prep_items = DataItem.query.join(Dataset)\
-        .filter(Dataset.user_id == current_user.id,
-                DataItem.is_preprocessed == True,
+    prep_items = base_q()\
+        .filter(DataItem.is_preprocessed == True,
                 DataItem.teks_preprocessed != None)\
         .with_entities(DataItem.teks_preprocessed, DataItem.teks).all()
 
-    # Statistik teks
-    panjang_prep   = [len(i.teks_preprocessed.split()) for i in prep_items if i.teks_preprocessed]
-    panjang_asli   = [len(i.teks.split()) for i in prep_items if i.teks]
-    rata_prep      = round(sum(panjang_prep) / len(panjang_prep), 1) if panjang_prep else 0
-    rata_asli      = round(sum(panjang_asli) / len(panjang_asli), 1) if panjang_asli else 0
-    maks_prep      = max(panjang_prep) if panjang_prep else 0
-    min_prep       = min(panjang_prep) if panjang_prep else 0
+    panjang_prep = [len(i.teks_preprocessed.split()) for i in prep_items if i.teks_preprocessed]
+    panjang_asli = [len(i.teks.split()) for i in prep_items if i.teks]
+    rata_prep    = round(sum(panjang_prep) / len(panjang_prep), 1) if panjang_prep else 0
+    rata_asli    = round(sum(panjang_asli) / len(panjang_asli), 1) if panjang_asli else 0
+    maks_prep    = max(panjang_prep) if panjang_prep else 0
+    min_prep     = min(panjang_prep) if panjang_prep else 0
 
-    # Teks terpanjang & terpendek
     item_terpanjang = max(prep_items, key=lambda x: len(x.teks_preprocessed.split()) if x.teks_preprocessed else 0) if prep_items else None
     item_terpendek  = min(prep_items, key=lambda x: len(x.teks_preprocessed.split()) if x.teks_preprocessed else 999) if prep_items else None
 
-    # Kata paling sering muncul (dari teks terpreprocessing)
     all_words = []
     for item in prep_items:
         if item.teks_preprocessed:
@@ -98,11 +115,14 @@ def index():
 
     # ── Top kata per sentimen ─────────────────────────────────────────────────
     def get_top_words_by_label(label, n=10):
-        items = DataItem.query.join(Dataset)\
+        q = DataItem.query.join(Dataset)\
             .filter(Dataset.user_id == current_user.id,
                     DataItem.label == label,
                     DataItem.is_preprocessed == True,
-                    DataItem.teks_preprocessed != None).all()
+                    DataItem.teks_preprocessed != None)
+        if filter_pantai:
+            q = q.filter(DataItem.nama_pantai == filter_pantai)
+        items = q.all()
         words = []
         for item in items:
             words.extend(item.teks_preprocessed.split())
@@ -113,33 +133,34 @@ def index():
     top_netral  = get_top_words_by_label('netral')
 
     # ── Dataset info ──────────────────────────────────────────────────────────
-    datasets = Dataset.query.filter_by(user_id=current_user.id)\
+    datasets       = Dataset.query.filter_by(user_id=current_user.id)\
                             .order_by(Dataset.created_at.desc()).all()
     total_datasets = len(datasets)
 
     # ── Tabel sample ──────────────────────────────────────────────────────────
-    sample_items = DataItem.query.join(Dataset)\
-        .filter(Dataset.user_id == current_user.id,
-                DataItem.is_preprocessed == True)\
-        .all()
+    sample_items = base_q()\
+        .filter(DataItem.is_preprocessed == True).all()
     tabel = [{
         'teks'             : item.teks[:120],
         'teks_preprocessed': (item.teks_preprocessed or '')[:120],
         'label'            : item.label,
         'dataset'          : item.dataset.nama,
+        'nama_pantai'      : item.nama_pantai or '-',
     } for item in sample_items]
 
     # ── Chart per dataset ─────────────────────────────────────────────────────
-    dataset_chart = db.session.query(
+    chart_q = db.session.query(
         Dataset.nama,
         func.sum(func.IF(DataItem.label == 'positif', 1, 0)).label('positif'),
         func.sum(func.IF(DataItem.label == 'negatif', 1, 0)).label('negatif'),
         func.sum(func.IF(DataItem.label == 'netral',  1, 0)).label('netral'),
-    ).join(DataItem).filter(Dataset.user_id == current_user.id)\
-     .group_by(Dataset.id, Dataset.nama)\
-     .order_by(Dataset.created_at.asc()).all()
+    ).join(DataItem).filter(Dataset.user_id == current_user.id)
+    if filter_pantai:
+        chart_q = chart_q.filter(DataItem.nama_pantai == filter_pantai)
+    dataset_chart = chart_q.group_by(Dataset.id, Dataset.nama)\
+        .order_by(Dataset.created_at.asc()).all()
 
-    # ── Evaluasi model dari classification_report.txt ─────────────────────────
+    # ── Evaluasi model ────────────────────────────────────────────────────────
     report_path = os.path.join(current_app.root_path, 'hasil_svm', 'classification_report.txt')
     report_text = ''
     if os.path.exists(report_path):
@@ -151,11 +172,12 @@ def index():
     riwayat_klasifikasi = HasilKlasifikasi.query\
         .filter_by(user_id=current_user.id)\
         .order_by(HasilKlasifikasi.created_at.desc()).all()
-
-    # Ambil yang terbaru untuk ditampilkan di stat cards
     last_klasifikasi = riwayat_klasifikasi[0] if riwayat_klasifikasi else None
 
     stats = {
+        # Filter
+        'pantai_list'       : pantai_list,
+        'filter_pantai'     : filter_pantai,
         # Label
         'total_data'        : total_data,
         'positif'           : positif,
@@ -178,7 +200,6 @@ def index():
         'top_positif'       : top_positif,
         'top_negatif'       : top_negatif,
         'top_netral'        : top_netral,
-        # Chart top kata per sentimen
         'chart_pos_labels'  : json.dumps([k[0] for k in top_positif]),
         'chart_pos_values'  : json.dumps([k[1] for k in top_positif]),
         'chart_neg_labels'  : json.dumps([k[0] for k in top_negatif]),

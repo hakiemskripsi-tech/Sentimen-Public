@@ -41,16 +41,17 @@
     <form method="POST" action="{{ url_for('auth.login') }}" class="space-y-5">
 
       <div>
-        <label class="block text-sm font-semibold mb-1.5" for="email">Alamat Email</label>
-        <div class="relative">
-          <svg class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>
-          </svg>
-          <input type="email" id="email" name="email" placeholder="contoh@email.com"
-                 value="{{ request.form.get('email','') }}" required autocomplete="email"
-                 class="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-lg text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition"/>
-        </div>
-      </div>
+  <label class="block text-sm font-semibold mb-1.5" for="username">Username</label>
+  <div class="relative">
+    <svg class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+      <circle cx="12" cy="7" r="4"/>
+    </svg>
+    <input type="text" id="username" name="username" placeholder="Masukkan username"
+           value="{{ request.form.get('username','') }}" required autocomplete="username"
+           class="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-lg text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition"/>
+  </div>
+</div>
 
       <div>
         <label class="block text-sm font-semibold mb-1.5" for="password">Password</label>

@@ -96,6 +96,7 @@ def save():
     nama      = request.form.get('nama_dataset', file.filename).strip()
     text_col  = request.form.get('text_col', '').strip()
     label_col = request.form.get('label_col', '').strip()
+    nama_pantai = request.form.get('nama_pantai', '').strip()
 
     try:
         ext = file.filename.rsplit('.', 1)[1].lower()
@@ -123,6 +124,7 @@ def save():
                 dataset_id = dataset.id,
                 teks       = str(row[text_col])[:2000],
                 label      = str(row[label_col]).strip().lower(),
+                nama_pantai = nama_pantai,
             )
             for _, row in df.iterrows()
         ]

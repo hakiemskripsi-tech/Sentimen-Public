@@ -78,9 +78,9 @@ class DataItem(db.Model):
     teks              = db.Column(db.Text, nullable=False)
     teks_preprocessed = db.Column(db.Text)
     label             = db.Column(db.String(50))
+    nama_pantai       = db.Column(db.String(200))  # ← TAMBAH INI
     is_preprocessed   = db.Column(db.Boolean, default=False)
     created_at        = db.Column(db.DateTime, default=datetime.utcnow)
-
 
 # ─────────────────────────────────────────
 #  UserAnalisisFile (riwayat analisis file user)

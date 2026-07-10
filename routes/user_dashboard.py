@@ -76,13 +76,33 @@ def _parse_akurasi(text):
 @login_required
 @user_required
 def beranda():
-    # Statistik dari DB admin
-    total_data = DataItem.query.join(Dataset).count()
-    label_rows = db.session.query(
-        DataItem.label, func.count(DataItem.id)
-    ).join(Dataset).group_by(DataItem.label).all()
-    db_counts = {(r[0] or ''): r[1] for r in label_rows}
+    # ── Filter pantai ─────────────────────────────────────────
+    filter_pantai = request.args.get('pantai', '')
 
+    # ── Ambil semua nama pantai untuk dropdown ────────────────
+    pantai_list = db.session.query(DataItem.nama_pantai)\
+        .filter(DataItem.nama_pantai != None,
+                DataItem.nama_pantai != '')\
+        .distinct()\
+        .order_by(DataItem.nama_pantai)\
+        .all()
+    pantai_list = [p.nama_pantai for p in pantai_list]
+
+    # ── Base query dengan filter ──────────────────────────────
+    base_q = DataItem.query.join(Dataset)
+    if filter_pantai:
+        base_q = base_q.filter(DataItem.nama_pantai == filter_pantai)
+
+    total_data = base_q.count()
+
+    label_q = db.session.query(
+        DataItem.label, func.count(DataItem.id)
+    ).join(Dataset)
+    if filter_pantai:
+        label_q = label_q.filter(DataItem.nama_pantai == filter_pantai)
+    label_rows = label_q.group_by(DataItem.label).all()
+
+    db_counts = {(r[0] or ''): r[1] for r in label_rows}
     positif = db_counts.get('positif', 0)
     negatif = db_counts.get('negatif', 0)
     netral  = db_counts.get('netral', 0)
@@ -95,19 +115,20 @@ def beranda():
     akurasi = _parse_akurasi(report_text)
 
     stats = {
-        'total_data' : total_data,
-        'positif'    : positif,
-        'negatif'    : negatif,
-        'netral'     : netral,
-        'pct_positif': pct_positif,
-        'pct_negatif': pct_negatif,
-        'pct_netral' : pct_netral,
-        'akurasi'    : akurasi,
-        'chart_labels': json.dumps(['Positif', 'Negatif', 'Netral']),
-        'chart_values': json.dumps([positif, negatif, netral]),
+        'total_data'   : total_data,
+        'positif'      : positif,
+        'negatif'      : negatif,
+        'netral'       : netral,
+        'pct_positif'  : pct_positif,
+        'pct_negatif'  : pct_negatif,
+        'pct_netral'   : pct_netral,
+        'akurasi'      : akurasi,
+        'pantai_list'  : pantai_list,
+        'filter_pantai': filter_pantai,
+        'chart_labels' : json.dumps(['Positif', 'Negatif', 'Netral']),
+        'chart_values' : json.dumps([positif, negatif, netral]),
     }
     return render_template('user/beranda.html', stats=stats)
-
 
 # ── Analisis File ─────────────────────────────────────────────────────────────
 @user_bp.route('/user/analisis-file')
@@ -304,6 +325,107 @@ def hapus_prediksi_semua():
 @login_required
 @user_required
 def hasil_riset():
+    # ── Filter pantai ─────────────────────────────────────────
+    filter_pantai = request.args.get('pantai', '')
+
+    # ── Ambil semua nama pantai untuk dropdown ────────────────
+    pantai_list = db.session.query(DataItem.nama_pantai)\
+        .filter(DataItem.nama_pantai != None,
+                DataItem.nama_pantai != '')\
+        .distinct()\
+        .order_by(DataItem.nama_pantai)\
+        .all()
+    pantai_list = [p.nama_pantai for p in pantai_list]
+
+    report_path = os.path.join(hasil_dir(), 'classification_report.txt')
+    report_text = open(report_path, 'r', encoding='utf-8').read() if os.path.exists(report_path) else ''
+    akurasi = _parse_akurasi(report_text)
+
+    # ── Query dengan filter pantai ────────────────────────────
+    base_q = DataItem.query
+    if filter_pantai:
+        base_q = base_q.filter(DataItem.nama_pantai == filter_pantai)
+
+    total_data = base_q.count()
+
+    label_q = db.session.query(
+        DataItem.label, func.count(DataItem.id)
+    )
+    if filter_pantai:
+        label_q = label_q.filter(DataItem.nama_pantai == filter_pantai)
+    label_rows = label_q.group_by(DataItem.label).all()
+    db_counts  = {(r[0] or ''): r[1] for r in label_rows}
+
+    positif = db_counts.get('positif', 0)
+    negatif = db_counts.get('negatif', 0)
+    netral  = db_counts.get('netral',  0)
+    pct_positif = round(positif / total_data * 100, 1) if total_data > 0 else 0
+    pct_negatif = round(negatif / total_data * 100, 1) if total_data > 0 else 0
+    pct_netral  = round(netral  / total_data * 100, 1) if total_data > 0 else 0
+
+    # Riwayat analisis file user ini
+    riwayat_file = UserAnalisisFile.query\
+        .filter_by(user_id=current_user.id)\
+        .order_by(UserAnalisisFile.created_at.desc()).all()
+
+    riwayat_teks = UserPrediksiTeks.query\
+        .filter_by(user_id=current_user.id)\
+        .order_by(UserPrediksiTeks.created_at.desc()).all()
+
+    total_positif_user = sum(r.positif for r in riwayat_file)
+    total_negatif_user = sum(r.negatif for r in riwayat_file)
+    total_netral_user  = sum(r.netral  for r in riwayat_file)
+    total_user         = total_positif_user + total_negatif_user + total_netral_user
+    total_analisis     = len(riwayat_file)
+    total_prediksi     = len(riwayat_teks)
+    total_file_data    = sum(r.total_data for r in riwayat_file)
+
+    from collections import Counter as WordCounter
+
+    def top_words_from_analisis(label, n=10):
+        items = UserAnalisisDetail.query.filter_by(
+            user_id=current_user.id, prediksi=label
+        ).all()
+        words = []
+        for item in items:
+            if item.teks:
+                words.extend([w for w in item.teks.lower().split() if len(w) > 3])
+        return WordCounter(words).most_common(n)
+
+    top_positif        = top_words_from_analisis('positif')
+    top_negatif        = top_words_from_analisis('negatif')
+    top_netral         = top_words_from_analisis('netral')
+    total_pred_positif = UserAnalisisDetail.query.filter_by(user_id=current_user.id, prediksi='positif').count()
+    total_pred_negatif = UserAnalisisDetail.query.filter_by(user_id=current_user.id, prediksi='negatif').count()
+    total_pred_netral  = UserAnalisisDetail.query.filter_by(user_id=current_user.id, prediksi='netral').count()
+
+    stats = {
+        'akurasi'           : akurasi,
+        'total_data'        : total_data,
+        'positif'           : positif,
+        'negatif'           : negatif,
+        'netral'            : netral,
+        'pct_positif'       : pct_positif,
+        'pct_negatif'       : pct_negatif,
+        'pct_netral'        : pct_netral,
+        'pantai_list'       : pantai_list,
+        'filter_pantai'     : filter_pantai,
+        'total_analisis'    : total_analisis,
+        'total_prediksi'    : total_prediksi,
+        'total_file_data'   : total_file_data,
+        'riwayat_file'      : riwayat_file,
+        'riwayat_teks'      : riwayat_teks,
+        'top_positif'       : top_positif,
+        'top_negatif'       : top_negatif,
+        'top_netral'        : top_netral,
+        'total_pred_positif': total_pred_positif,
+        'total_pred_negatif': total_pred_negatif,
+        'total_pred_netral' : total_pred_netral,
+        'chart_labels'      : json.dumps(['Positif', 'Negatif', 'Netral']),
+        'chart_values'      : json.dumps([total_positif_user, total_negatif_user, total_netral_user]),
+        'total_user'        : total_user,
+    }
+    return render_template('user/hasil_riset.html', stats=stats)
     report_path = os.path.join(hasil_dir(), 'classification_report.txt')
     report_text = open(report_path, 'r', encoding='utf-8').read() if os.path.exists(report_path) else ''
     akurasi = _parse_akurasi(report_text)

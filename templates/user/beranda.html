@@ -7,6 +7,36 @@
   <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight">Selamat Datang, {{ current_user.name }}! 👋</h1>
   <p class="text-gray-400 text-xs sm:text-sm mt-1">Sistem Analisis Sentimen Kepuasan Pengunjung Wisata Pantai</p>
 </div>
+<!-- ── Filter Pantai ── -->
+{% if stats.pantai_list %}
+<div class="mb-5 flex items-center gap-3 flex-wrap">
+  <span class="text-sm font-semibold text-gray-600">Filter Pantai:</span>
+  <div class="flex gap-2 flex-wrap">
+    <a href="{{ url_for('user.beranda') }}"
+       class="px-4 py-1.5 rounded-full text-xs font-semibold transition
+              {% if not stats.filter_pantai %}bg-blue-600 text-white{% else %}bg-gray-100 text-gray-600 hover:bg-gray-200{% endif %}">
+      Semua Pantai
+    </a>
+    {% for pantai in stats.pantai_list %}
+    <a href="{{ url_for('user.beranda', pantai=pantai) }}"
+       class="px-4 py-1.5 rounded-full text-xs font-semibold transition
+              {% if stats.filter_pantai == pantai %}bg-blue-600 text-white{% else %}bg-gray-100 text-gray-600 hover:bg-gray-200{% endif %}">
+      {{ pantai }}
+    </a>
+    {% endfor %}
+  </div>
+</div>
+
+{% if stats.filter_pantai %}
+<div class="mb-5 flex items-center gap-2 bg-blue-50 border border-blue-200 rounded-lg px-4 py-2.5">
+  <svg class="w-4 h-4 text-blue-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+  </svg>
+  <span class="text-sm text-blue-700">Menampilkan data: <b>{{ stats.filter_pantai }}</b></span>
+  <a href="{{ url_for('user.beranda') }}" class="ml-auto text-xs text-blue-500 hover:underline shrink-0">Hapus filter</a>
+</div>
+{% endif %}
+{% endif %}
 
 <!-- Stat Cards -->
 <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-5 mb-6">

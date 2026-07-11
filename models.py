@@ -15,7 +15,7 @@ class User(UserMixin, db.Model):
 
     id         = db.Column(db.Integer, primary_key=True)
     name       = db.Column(db.String(100), nullable=False)
-    username   = db.Column(db.String(100), unique=True, nullable=True)  # ← TAMBAH
+    username   = db.Column(db.String(100), unique=True, nullable=True)
     email      = db.Column(db.String(150), unique=True, nullable=False)
     password   = db.Column(db.String(255), nullable=False)
     role       = db.Column(db.String(50), default='Peneliti Akademik')
@@ -23,6 +23,20 @@ class User(UserMixin, db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     last_login = db.Column(db.DateTime)
 
+    datasets   = db.relationship('Dataset', backref='owner', lazy=True,
+                                 cascade='all, delete-orphan')
+
+    def set_password(self, password):
+        self.password = bcrypt.generate_password_hash(password).decode('utf-8')
+
+    def check_password(self, password):
+        return bcrypt.check_password_hash(self.password, password)
+
+    def get_initials(self):
+        parts = self.name.strip().split()
+        if len(parts) >= 2:
+            return (parts[0][0] + parts[-1][0]).upper()
+        return self.name[:2].upper()
 # ─────────────────────────────────────────
 #  Dataset  (metadata file upload)
 # ─────────────────────────────────────────

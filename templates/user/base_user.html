@@ -69,15 +69,7 @@
   </nav>
   
   <div class="px-3 pb-6">
-    <a href="{{ url_for('user.profil') }}"
-       class="flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors
-       {% if request.endpoint == 'user.profil' %}bg-blue-50 text-blue-600 font-semibold{% else %}text-gray-500 hover:bg-blue-50 hover:text-blue-600{% endif %}">
-      <svg class="w-[18px] h-[18px] shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-        <circle cx="12" cy="7" r="4"/>
-      </svg>
-      Profil
-    </a>
+    
     <a href="{{ url_for('auth.logout') }}"
        class="flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-semibold text-red-500 hover:bg-red-50 transition-colors w-full">
       <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -100,7 +92,7 @@
     </button>
     <span class="text-sm text-gray-400 font-medium truncate">{% block page_title %}{% endblock %}</span>
   </div>
-  <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+  <a href="{{ url_for('user.profil') }}" class="flex items-center gap-2 sm:gap-3 shrink-0 hover:opacity-80 transition">
     <div class="text-right leading-tight hidden sm:block">
       <div class="text-sm font-bold">{{ current_user.name }}</div>
       <div class="text-[11px] text-gray-400 uppercase tracking-wider">{{ current_user.role }}</div>
@@ -108,7 +100,7 @@
     <div class="w-9 h-9 rounded-full bg-green-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
       {{ current_user.get_initials() }}
     </div>
-  </div>
+</a>
 </header>
 
 <!-- Flash Messages -->

@@ -5,7 +5,7 @@ from flask import abort
 from models import db, Dataset, DataItem, UserAnalisisFile, UserPrediksiTeks, UserAnalisisDetail
 from sqlalchemy import func
 import json, os, joblib, numpy as np, pandas as pd
-
+from models import db, Dataset, DataItem, UserAnalisisFile, UserPrediksiTeks, UserAnalisisDetail, User
 user_bp = Blueprint('user', __name__)
 
 # ── Decorator: hanya role User ────────────────────────────────────────────────
@@ -70,6 +70,62 @@ def _parse_akurasi(text):
                     pass
     return 0
 
+# ── Profil User ───────────────────────────────────────────────────────────────
+@user_bp.route('/user/profil')
+@login_required
+@user_required
+def profil():
+    return render_template('user/profil.html')
+
+
+@user_bp.route('/user/profil/edit', methods=['POST'])
+@login_required
+@user_required
+def edit_profil():
+    name     = request.form.get('name', '').strip()
+    username = request.form.get('username', '').strip().lower()
+
+    if not name:
+        flash('Nama tidak boleh kosong.', 'danger')
+        return redirect(url_for('user.profil'))
+
+    if username and username != current_user.username:
+        existing = User.query.filter_by(username=username).first()
+        if existing:
+            flash('Username sudah digunakan.', 'danger')
+            return redirect(url_for('user.profil'))
+        current_user.username = username
+
+    current_user.name = name
+    db.session.commit()
+    flash('Profil berhasil diperbarui!', 'success')
+    return redirect(url_for('user.profil'))
+
+
+@user_bp.route('/user/profil/change-password', methods=['POST'])
+@login_required
+@user_required
+def change_password():
+    old_password     = request.form.get('old_password', '')
+    new_password     = request.form.get('new_password', '')
+    confirm_password = request.form.get('confirm_password', '')
+
+    if not current_user.check_password(old_password):
+        flash('Password lama salah.', 'danger')
+        return redirect(url_for('user.profil'))
+
+    if len(new_password) < 8:
+        flash('Password baru minimal 8 karakter.', 'danger')
+        return redirect(url_for('user.profil'))
+
+    if new_password != confirm_password:
+        flash('Konfirmasi password tidak cocok.', 'danger')
+        return redirect(url_for('user.profil'))
+
+    current_user.set_password(new_password)
+    db.session.commit()
+    flash('Password berhasil diubah!', 'success')
+    return redirect(url_for('user.profil'))
 
 # ── Beranda User ──────────────────────────────────────────────────────────────
 @user_bp.route('/user/beranda')

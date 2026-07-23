@@ -43,6 +43,93 @@ def _parse_metrics(text):
         pass
     return m
 
+    # ─── Kamus terjemahan kata teknis → bahasa awam ───────────────────────────
+KATA_ISU = {
+    'jalan':   'akses jalan menuju lokasi',
+    'rusak':   'kerusakan jalan/fasilitas',
+    'sampah':  'kebersihan & pengelolaan sampah',
+    'parkir':  'fasilitas & manajemen parkir',
+    'tiket':   'harga tiket masuk',
+    'akses':   'akses menuju lokasi',
+    'antre':   'antrean pengunjung',
+    'antri':   'antrean pengunjung',
+    'toilet':  'fasilitas toilet',
+    'mahal':   'harga yang dirasa mahal',
+    'macet':   'kemacetan',
+    'ombak':   'kondisi ombak',
+    'ramai':   'kepadatan pengunjung',
+    'horeg':   'gangguan suara (sound system berlebihan)',
+    'berisik': 'kebisingan',
+}
+KATA_PUJIAN = {
+    'bagus':   'keindahan pantai',
+    'indah':   'pemandangan yang indah',
+    'bersih':  'kebersihan lokasi',
+    'nyaman':  'kenyamanan berlibur',
+    'murah':   'harga yang terjangkau',
+    'lengkap': 'kelengkapan fasilitas',
+    'ramah':   'keramahan warga/petugas',
+    'sejuk':   'suasana yang sejuk',
+    'ombak':   'kondisi ombak yang tenang',
+}
+# Kata umum yang gak informatif, dilewati saat cari isu/pujian utama
+STOPWORDS_RINGKASAN = {'pantai','tidak','sangat','waktu','ada','yang','dan','ini','itu','kunjung','dgn','utk'}
+
+
+def _generate_ringkasan(stats, pantai_filter=None):
+    total = stats['total_data']
+    if total == 0:
+        return None
+
+    pct_pos = stats['pct_positif']
+    pct_neg = stats['pct_negatif']
+
+    # Verdict keseluruhan
+    if pct_pos >= 70:
+        verdict, warna = 'Sangat Baik', 'green'
+    elif pct_pos >= 50:
+        verdict, warna = 'Cukup Baik', 'blue'
+    elif pct_neg >= 30:
+        verdict, warna = 'Perlu Perhatian', 'red'
+    else:
+        verdict, warna = 'Cenderung Netral', 'yellow'
+
+    # Ambil 2-3 kata pujian & isu paling relevan (skip stopwords)
+    def top_relevan(top_list, kamus, maks=3):
+        hasil = []
+        for kata, _ in top_list:
+            kata = kata.lower()
+            if kata in STOPWORDS_RINGKASAN:
+                continue
+            if kata in kamus:
+                hasil.append(kamus[kata])
+            if len(hasil) >= maks:
+                break
+        return hasil
+
+    pujian = top_relevan(stats['top_positif'], KATA_PUJIAN)
+    isu    = top_relevan(stats['top_negatif'], KATA_ISU)
+
+    lokasi = f"di {pantai_filter}" if pantai_filter else f"di {stats['total_datasets']} lokasi pantai"
+
+    narasi = (
+        f"Dari {total:,} ulasan wisatawan {lokasi}, "
+        f"{pct_pos}% menunjukkan kesan positif, {pct_neg}% negatif, "
+        f"dan {stats['pct_netral']}% bersifat netral."
+    )
+    if pujian:
+        narasi += f" Wisatawan paling banyak memuji {', '.join(pujian)}."
+    if isu:
+        narasi += f" Keluhan yang paling sering muncul terkait {', '.join(isu)}."
+
+    return {
+        'verdict': verdict,
+        'warna'  : warna,
+        'narasi' : narasi,
+        'pujian' : pujian,
+        'isu'    : isu,
+    }
+
 
 @hasil_riset_bp.route('/hasil-riset')
 @login_required
@@ -247,5 +334,6 @@ def index():
         'chart_kata_labels' : json.dumps([k[0] for k in top_kata]),
         'chart_kata_values' : json.dumps([k[1] for k in top_kata]),
     }
-
+    ringkasan = _generate_ringkasan(stats, filter_pantai)
+    stats['ringkasan'] = ringkasan
     return render_template('hasil_riset.html', stats=stats)

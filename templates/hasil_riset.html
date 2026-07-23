@@ -92,6 +92,31 @@
 </div>
 
 {% else %}
+<!-- ── Kartu Rekomendasi per Pantai ── -->
+{% if stats.kartu_pantai and not stats.filter_pantai %}
+<div class="bg-white border border-gray-200 rounded-xl p-5 sm:p-7 mb-6">
+  <p class="font-bold mb-1">Rekomendasi per Pantai</p>
+  <p class="text-gray-400 text-xs mb-5">Status & isu utama tiap lokasi, diurutkan dari yang paling perlu ditindaklanjuti</p>
+
+  <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+    {% for k in stats.kartu_pantai %}
+    <a href="{{ url_for('hasil_riset.index', pantai=k.nama) }}"
+       class="block border border-{{ k.warna }}-100 bg-{{ k.warna }}-50/40 rounded-xl p-4 hover:shadow-md transition">
+      <div class="flex items-center justify-between mb-2">
+        <p class="font-bold text-sm text-gray-800 truncate pr-2">{{ k.nama }}</p>
+        <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-{{ k.warna }}-100 text-{{ k.warna }}-700 shrink-0">
+          {{ k.icon }} {{ k.status }}
+        </span>
+      </div>
+      <p class="text-xs text-gray-500 mb-2">{{ k.total }} ulasan · {{ k.pct_pos }}% positif · {{ k.pct_neg }}% negatif</p>
+      <ul class="text-xs text-gray-600 space-y-0.5 list-disc list-inside">
+        {% for r in k.rekomendasi %}<li>{{ r }}</li>{% endfor %}
+      </ul>
+    </a>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
 
 <!-- ── Stat Cards ── -->
 <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-5 mb-6">

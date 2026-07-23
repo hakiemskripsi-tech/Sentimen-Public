@@ -130,6 +130,76 @@ def _generate_ringkasan(stats, pantai_filter=None):
         'isu'    : isu,
     }
 
+def _generate_kartu_pantai(user_id):
+    """Buat ringkasan status + rekomendasi otomatis untuk tiap pantai."""
+    pantai_list = db.session.query(DataItem.nama_pantai)\
+        .join(Dataset)\
+        .filter(Dataset.user_id == user_id,
+                DataItem.nama_pantai != None,
+                DataItem.nama_pantai != '')\
+        .distinct().order_by(DataItem.nama_pantai).all()
+    pantai_list = [p.nama_pantai for p in pantai_list]
+
+    kartu = []
+    for nama in pantai_list:
+        q = DataItem.query.join(Dataset)\
+            .filter(Dataset.user_id == user_id, DataItem.nama_pantai == nama)
+
+        total = q.count()
+        if total == 0:
+            continue
+
+        pos = q.filter(DataItem.label == 'positif').count()
+        neg = q.filter(DataItem.label == 'negatif').count()
+        net = q.filter(DataItem.label == 'netral').count()
+
+        pct_pos = round(pos / total * 100, 1)
+        pct_neg = round(neg / total * 100, 1)
+
+        # Status badge
+        if pct_neg >= 20:
+            status, warna, icon = 'Perlu Perhatian', 'red', '🔴'
+        elif pct_neg >= 10:
+            status, warna, icon = 'Cukup', 'yellow', '🟡'
+        else:
+            status, warna, icon = 'Baik', 'green', '🟢'
+
+        # Kata dominan negatif utk pantai ini → rekomendasi
+        items = q.filter(DataItem.label == 'negatif',
+                          DataItem.is_preprocessed == True,
+                          DataItem.teks_preprocessed != None).all()
+        words = []
+        for item in items:
+            words.extend(item.teks_preprocessed.split())
+        top_neg_words = Counter(words).most_common(10)
+
+        rekomendasi = []
+        for kata, _ in top_neg_words:
+            kata = kata.lower()
+            if kata in STOPWORDS_RINGKASAN:
+                continue
+            if kata in KATA_ISU:
+                rekomendasi.append(KATA_ISU[kata])
+            if len(rekomendasi) >= 2:
+                break
+
+        if not rekomendasi:
+            rekomendasi = ['Tidak ada isu signifikan yang perlu ditindaklanjuti']
+
+        kartu.append({
+            'nama'       : nama,
+            'total'      : total,
+            'pct_pos'    : pct_pos,
+            'pct_neg'    : pct_neg,
+            'status'     : status,
+            'warna'      : warna,
+            'icon'       : icon,
+            'rekomendasi': rekomendasi,
+        })
+
+    # Urutkan: yang paling "Perlu Perhatian" (pct_neg tertinggi) di atas
+    kartu.sort(key=lambda k: k['pct_neg'], reverse=True)
+    return kartu
 
 @hasil_riset_bp.route('/hasil-riset')
 @login_required
@@ -336,4 +406,5 @@ def index():
     }
     ringkasan = _generate_ringkasan(stats, filter_pantai)
     stats['ringkasan'] = ringkasan
+    stats['kartu_pantai'] = _generate_kartu_pantai(current_user.id)
     return render_template('hasil_riset.html', stats=stats)

@@ -14,23 +14,24 @@ def index():
 @profile_bp.route('/profile/edit', methods=['POST'])
 @login_required
 def edit():
-    name  = request.form.get('name', '').strip()
-    role  = request.form.get('role', '').strip()
-    email = request.form.get('email', '').strip().lower()
+    name     = request.form.get('name', '').strip()
+    role     = request.form.get('role', '').strip()
+    username = request.form.get('username', '').strip()
 
-    if not all([name, role, email]):
-        flash('Semua field wajib diisi.', 'danger')
+    if not all([name, role]):
+        flash('Nama dan Peran wajib diisi.', 'danger')
         return redirect(url_for('profile.index'))
 
-    # Cek email sudah dipakai user lain
-    existing = User.query.filter(User.email == email, User.id != current_user.id).first()
-    if existing:
-        flash('Email sudah digunakan akun lain.', 'danger')
-        return redirect(url_for('profile.index'))
+    # Cek username sudah dipakai user lain (kalau diisi)
+    if username:
+        existing = User.query.filter(User.username == username, User.id != current_user.id).first()
+        if existing:
+            flash('Username sudah digunakan akun lain.', 'danger')
+            return redirect(url_for('profile.index'))
+        current_user.username = username
 
-    current_user.name  = name
-    current_user.role  = role
-    current_user.email = email
+    current_user.name = name
+    current_user.role = role
     db.session.commit()
 
     flash('Profil berhasil diperbarui!', 'success')

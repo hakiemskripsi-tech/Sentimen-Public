@@ -83,6 +83,25 @@ KATA_PUJIAN = {
 # Kata umum yang gak informatif, dilewati saat cari isu/pujian utama
 STOPWORDS_RINGKASAN = {'pantai','tidak','sangat','waktu','ada','yang','dan','ini','itu','kunjung','dgn','utk'}
 
+# Rekomendasi tindakan konkret per isu (dipakai di Kartu Pantai & PDF, bukan cuma nama masalah)
+REKOMENDASI_AKSI = {
+    'jalan':   'Perbaikan akses jalan menuju lokasi',
+    'rusak':   'Perbaikan infrastruktur/fasilitas yang rusak',
+    'sampah':  'Peningkatan pengelolaan sampah & kebersihan area',
+    'parkir':  'Penataan & perluasan area parkir',
+    'tiket':   'Evaluasi kembali harga tiket masuk',
+    'akses':   'Perbaikan akses menuju lokasi',
+    'antre':   'Penambahan petugas/loket untuk mengurangi antrean',
+    'antri':   'Penambahan petugas/loket untuk mengurangi antrean',
+    'toilet':  'Penambahan/perbaikan fasilitas toilet',
+    'mahal':   'Evaluasi kembali harga yang dikenakan ke pengunjung',
+    'macet':   'Pengaturan lalu lintas untuk mengurangi kemacetan',
+    'ombak':   'Pemasangan rambu keselamatan terkait kondisi ombak',
+    'ramai':   'Manajemen kepadatan pengunjung, terutama saat musim liburan',
+    'horeg':   'Penertiban penggunaan sound system berlebihan',
+    'berisik': 'Penertiban sumber kebisingan di area wisata',
+}
+
 
 def _generate_ringkasan(stats, pantai_filter=None):
     total = stats['total_data']
@@ -164,6 +183,7 @@ def _generate_kartu_pantai(user_id):
 
         pct_pos = round(pos / total * 100, 1)
         pct_neg = round(neg / total * 100, 1)
+        pct_net = round(net / total * 100, 1)
 
         # Status badge
         if pct_neg >= 20:
@@ -173,7 +193,7 @@ def _generate_kartu_pantai(user_id):
         else:
             status, warna, icon = 'Baik', 'green', '🟢'
 
-        # Kata dominan negatif utk pantai ini → rekomendasi
+        # Kata dominan negatif utk pantai ini → rekomendasi tindakan (bukan cuma nama isu)
         items = q.filter(DataItem.label == 'negatif',
                           DataItem.is_preprocessed == True,
                           DataItem.teks_preprocessed != None).all()
@@ -187,8 +207,8 @@ def _generate_kartu_pantai(user_id):
             kata = kata.lower()
             if kata in STOPWORDS_RINGKASAN:
                 continue
-            if kata in KATA_ISU:
-                rekomendasi.append(KATA_ISU[kata])
+            if kata in REKOMENDASI_AKSI and REKOMENDASI_AKSI[kata] not in rekomendasi:
+                rekomendasi.append(REKOMENDASI_AKSI[kata])
             if len(rekomendasi) >= 2:
                 break
 
@@ -200,6 +220,7 @@ def _generate_kartu_pantai(user_id):
             'total'      : total,
             'pct_pos'    : pct_pos,
             'pct_neg'    : pct_neg,
+            'pct_net'    : pct_net,
             'status'     : status,
             'warna'      : warna,
             'icon'       : icon,
@@ -301,11 +322,17 @@ def download_pdf():
 
     if not filter_pantai and kartu_pantai:
         story.append(Paragraph("Rekomendasi per Pantai", head_style))
-        rows = [['Pantai', 'Total', '% Pos', '% Neg', 'Status', 'Rekomendasi']]
+        story.append(Paragraph(
+            "Kolom \"Rekomendasi Tindak Lanjut\" berisi saran perbaikan berdasarkan keluhan "
+            "yang paling sering muncul pada ulasan bersentimen negatif di lokasi tersebut.",
+            ParagraphStyle('note', parent=body_style, fontSize=8, textColor=colors.grey, spaceAfter=8)
+        ))
+        rows = [['Pantai', 'Total', '% Pos', '% Net', '% Neg', 'Status', 'Rekomendasi Tindak Lanjut']]
         for k in kartu_pantai:
-            rows.append([k['nama'], str(k['total']), f"{k['pct_pos']}%", f"{k['pct_neg']}%",
-                         k['status'], Paragraph('; '.join(k['rekomendasi']), body_style)])
-        tbl = Table(rows, colWidths=[3.2*cm,1.5*cm,1.7*cm,1.7*cm,2.2*cm,5.7*cm], repeatRows=1)
+            rekom_text = '<br/>'.join(f"• {r}" for r in k['rekomendasi'])
+            rows.append([k['nama'], str(k['total']), f"{k['pct_pos']}%", f"{k['pct_net']}%", f"{k['pct_neg']}%",
+                         k['status'], Paragraph(rekom_text, body_style)])
+        tbl = Table(rows, colWidths=[2.8*cm,1.2*cm,1.4*cm,1.4*cm,1.4*cm,2*cm,5.8*cm], repeatRows=1)
         tbl.setStyle(TableStyle([
             ('BACKGROUND', (0,0), (-1,0), colors.HexColor('#2563EB')),
             ('TEXTCOLOR', (0,0), (-1,0), colors.white),

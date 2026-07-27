@@ -115,7 +115,8 @@
           {{ k.icon }} {{ k.status }}
         </span>
       </div>
-      <p class="text-xs text-gray-500 mb-2">{{ k.total }} ulasan · {{ k.pct_pos }}% positif · {{ k.pct_neg }}% negatif</p>
+      <p class="text-xs text-gray-500 mb-2">{{ k.total }} ulasan · {{ k.pct_pos }}% positif · {{ k.pct_net }}% netral · {{ k.pct_neg }}% negatif</p>
+      <p class="text-[11px] font-bold text-gray-500 uppercase tracking-wide mb-1">Rekomendasi Tindak Lanjut</p>
       <ul class="text-xs text-gray-600 space-y-0.5 list-disc list-inside">
         {% for r in k.rekomendasi %}<li>{{ r }}</li>{% endfor %}
       </ul>

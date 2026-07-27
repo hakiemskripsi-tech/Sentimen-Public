@@ -1,9 +1,16 @@
-from flask import Blueprint, render_template, current_app, request
+from flask import Blueprint, render_template, current_app, request, flash, redirect, url_for, send_file
 from flask_login import login_required, current_user
 from models import db, Dataset, DataItem, HasilKlasifikasi
 from sqlalchemy import func
 from collections import Counter
-import json, os, re
+import json, os, re, io
+from datetime import datetime
+
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import cm
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+from reportlab.lib import colors
 
 hasil_riset_bp = Blueprint('hasil_riset', __name__)
 
@@ -43,7 +50,8 @@ def _parse_metrics(text):
         pass
     return m
 
-    # ─── Kamus terjemahan kata teknis → bahasa awam ───────────────────────────
+
+# ─── Kamus terjemahan kata teknis → bahasa awam ───────────────────────────
 KATA_ISU = {
     'jalan':   'akses jalan menuju lokasi',
     'rusak':   'kerusakan jalan/fasilitas',
@@ -130,6 +138,7 @@ def _generate_ringkasan(stats, pantai_filter=None):
         'isu'    : isu,
     }
 
+
 def _generate_kartu_pantai(user_id):
     """Buat ringkasan status + rekomendasi otomatis untuk tiap pantai."""
     pantai_list = db.session.query(DataItem.nama_pantai)\
@@ -200,6 +209,118 @@ def _generate_kartu_pantai(user_id):
     # Urutkan: yang paling "Perlu Perhatian" (pct_neg tertinggi) di atas
     kartu.sort(key=lambda k: k['pct_neg'], reverse=True)
     return kartu
+
+
+# ─────────────────────────────────────────────────────────────────────────
+#  Route: Unduh Ringkasan PDF
+# ─────────────────────────────────────────────────────────────────────────
+@hasil_riset_bp.route('/hasil-riset/download-pdf')
+@login_required
+def download_pdf():
+    filter_pantai = request.args.get('pantai', '')
+
+    def base_q():
+        q = DataItem.query.join(Dataset).filter(Dataset.user_id == current_user.id)
+        if filter_pantai:
+            q = q.filter(DataItem.nama_pantai == filter_pantai)
+        return q
+
+    total_data = base_q().count()
+    if total_data == 0:
+        flash('Tidak ada data untuk diunduh.', 'danger')
+        return redirect(url_for('hasil_riset.index'))
+
+    label_q = db.session.query(DataItem.label, func.count(DataItem.id))\
+        .join(Dataset).filter(Dataset.user_id == current_user.id)
+    if filter_pantai:
+        label_q = label_q.filter(DataItem.nama_pantai == filter_pantai)
+    counts = {(r[0] or 'unknown'): r[1] for r in label_q.group_by(DataItem.label).all()}
+    positif, negatif, netral = counts.get('positif', 0), counts.get('negatif', 0), counts.get('netral', 0)
+    pct_positif = round(positif / total_data * 100, 1)
+    pct_negatif = round(negatif / total_data * 100, 1)
+    pct_netral  = round(netral  / total_data * 100, 1)
+
+    def get_top_words(label, n=10):
+        q = DataItem.query.join(Dataset).filter(
+            Dataset.user_id == current_user.id, DataItem.label == label,
+            DataItem.is_preprocessed == True, DataItem.teks_preprocessed != None)
+        if filter_pantai:
+            q = q.filter(DataItem.nama_pantai == filter_pantai)
+        words = []
+        for item in q.all():
+            words.extend(item.teks_preprocessed.split())
+        return Counter(words).most_common(n)
+
+    mini_stats = {
+        'total_data': total_data, 'pct_positif': pct_positif,
+        'pct_negatif': pct_negatif, 'pct_netral': pct_netral,
+        'total_datasets': Dataset.query.filter_by(user_id=current_user.id).count(),
+        'top_positif': get_top_words('positif'), 'top_negatif': get_top_words('negatif'),
+    }
+    ringkasan = _generate_ringkasan(mini_stats, filter_pantai)
+    kartu_pantai = _generate_kartu_pantai(current_user.id)
+    if filter_pantai:
+        kartu_pantai = [k for k in kartu_pantai if k['nama'] == filter_pantai]
+
+    # ── Build PDF ──
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=A4, topMargin=2*cm, bottomMargin=2*cm,
+                             leftMargin=2*cm, rightMargin=2*cm)
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle('T', parent=styles['Title'], fontSize=18, spaceAfter=6)
+    sub_style   = ParagraphStyle('S', parent=styles['Normal'], textColor=colors.grey, spaceAfter=4)
+    head_style  = ParagraphStyle('H', parent=styles['Heading2'], spaceBefore=16, spaceAfter=8)
+    body_style  = styles['Normal']
+
+    story = [
+        Paragraph("Ringkasan Hasil Riset Analisis Sentimen", title_style),
+        Paragraph(f"Wisata Pantai {filter_pantai}" if filter_pantai else "Seluruh Lokasi Pantai", sub_style),
+        Paragraph(f"Diunduh: {datetime.now().strftime('%d %B %Y, %H:%M')}", sub_style),
+    ]
+
+    story.append(Paragraph("Ringkasan Angka", head_style))
+    t = Table([
+        ['Total Ulasan', f"{total_data:,}"],
+        ['Positif', f"{positif:,} ({pct_positif}%)"],
+        ['Negatif', f"{negatif:,} ({pct_negatif}%)"],
+        ['Netral',  f"{netral:,} ({pct_netral}%)"],
+    ], colWidths=[6*cm, 6*cm])
+    t.setStyle(TableStyle([
+        ('BACKGROUND', (0,0), (0,-1), colors.HexColor('#F3F4F6')),
+        ('GRID', (0,0), (-1,-1), 0.5, colors.HexColor('#E5E7EB')),
+        ('FONTSIZE', (0,0), (-1,-1), 10),
+        ('TOPPADDING', (0,0), (-1,-1), 6), ('BOTTOMPADDING', (0,0), (-1,-1), 6),
+    ]))
+    story.append(t)
+
+    if ringkasan:
+        story.append(Paragraph("Ringkasan Eksekutif", head_style))
+        story.append(Paragraph(f"<b>Status: {ringkasan['verdict']}</b>", body_style))
+        story.append(Spacer(1, 6))
+        story.append(Paragraph(ringkasan['narasi'], body_style))
+
+    if not filter_pantai and kartu_pantai:
+        story.append(Paragraph("Rekomendasi per Pantai", head_style))
+        rows = [['Pantai', 'Total', '% Pos', '% Neg', 'Status', 'Rekomendasi']]
+        for k in kartu_pantai:
+            rows.append([k['nama'], str(k['total']), f"{k['pct_pos']}%", f"{k['pct_neg']}%",
+                         k['status'], Paragraph('; '.join(k['rekomendasi']), body_style)])
+        tbl = Table(rows, colWidths=[3.2*cm,1.5*cm,1.7*cm,1.7*cm,2.2*cm,5.7*cm], repeatRows=1)
+        tbl.setStyle(TableStyle([
+            ('BACKGROUND', (0,0), (-1,0), colors.HexColor('#2563EB')),
+            ('TEXTCOLOR', (0,0), (-1,0), colors.white),
+            ('FONTSIZE', (0,0), (-1,-1), 8),
+            ('GRID', (0,0), (-1,-1), 0.5, colors.HexColor('#E5E7EB')),
+            ('VALIGN', (0,0), (-1,-1), 'TOP'),
+            ('TOPPADDING', (0,0), (-1,-1), 5), ('BOTTOMPADDING', (0,0), (-1,-1), 5),
+        ]))
+        story.append(tbl)
+
+    doc.build(story)
+    buffer.seek(0)
+    filename = f"ringkasan_{(filter_pantai or 'semua_pantai').replace(' ', '_')}.pdf"
+    return send_file(buffer, mimetype='application/pdf', as_attachment=True, download_name=filename)
+
 
 @hasil_riset_bp.route('/hasil-riset')
 @login_required

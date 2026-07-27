@@ -18,3 +18,4 @@ joblib
 nltk==3.8.1
 PySastrawi==1.2.0
 numpy
+reportlab
